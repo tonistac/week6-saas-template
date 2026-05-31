@@ -169,7 +169,7 @@ function AuthCallback() {
   );
 }
 
-type QueryRow = { prompt: string; answer: string | null; created_at: string };
+type QueryRow = { id: string; prompt: string; answer: string | null; created_at: string };
 type QueryStats = { count: number; limit: number; queries: QueryRow[] };
 
 function Dashboard() {
@@ -180,8 +180,7 @@ function Dashboard() {
   const [error, setError] = useState("");
   const [stats, setStats] = useState<QueryStats>({ count: 0, limit: 10, queries: [] });
 
-  useEffect(() => {
-    if (!session) return;
+  const refreshStats = () => {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
@@ -192,16 +191,25 @@ function Dashboard() {
         .gte("created_at", monthStart.toISOString()),
       supabase
         .from("user_queries")
-        .select("prompt, answer, created_at")
+        .select("id, prompt, answer, created_at")
         .order("created_at", { ascending: false })
         .limit(5),
-    ]).then(([countRes, historyRes]) => {
-      setStats({
-        count: countRes.count ?? 0,
-        limit: 10,
-        queries: historyRes.data ?? [],
+    ])
+      .then(([countRes, historyRes]) => {
+        setStats({
+          count: countRes.count ?? 0,
+          limit: 10,
+          queries: historyRes.data ?? [],
+        });
+      })
+      .catch(() => {
+        // silently ignore — stats are non-critical
       });
-    });
+  };
+
+  useEffect(() => {
+    if (!session) return;
+    refreshStats();
   }, [session]);
 
   async function runQuery(event: FormEvent) {
@@ -212,26 +220,7 @@ function Dashboard() {
     try {
       const result = await apiPost<AgentResponse>("/api/agent/query", { prompt });
       setResponse(result);
-      const monthStart = new Date();
-      monthStart.setDate(1);
-      monthStart.setHours(0, 0, 0, 0);
-      Promise.all([
-        supabase
-          .from("user_queries")
-          .select("id", { count: "exact", head: true })
-          .gte("created_at", monthStart.toISOString()),
-        supabase
-          .from("user_queries")
-          .select("prompt, answer, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5),
-      ]).then(([countRes, historyRes]) => {
-        setStats({
-          count: countRes.count ?? 0,
-          limit: stats.limit,
-          queries: historyRes.data ?? [],
-        });
-      });
+      refreshStats();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Agent query failed.");
     } finally {
@@ -342,7 +331,7 @@ function Dashboard() {
             ) : (
               <ul className="mt-3 grid gap-3">
                 {stats.queries.map((q) => (
-                  <li key={q.created_at} className="border-b border-zinc-100 pb-3 last:border-0 last:pb-0">
+                  <li key={q.id} className="border-b border-zinc-100 pb-3 last:border-0 last:pb-0">
                     <p className="text-sm font-medium text-zinc-800 line-clamp-2">{q.prompt}</p>
                     {q.answer && (
                       <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{q.answer}</p>
