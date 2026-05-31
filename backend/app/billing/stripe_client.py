@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Optional
+
 import stripe
 from fastapi import HTTPException, status
 
@@ -9,7 +13,7 @@ def configure_stripe(settings: Settings) -> None:
         stripe.api_key = settings.stripe_secret_key
 
 
-def create_checkout_session(settings: Settings, user_id: str, email: str | None) -> str:
+def create_checkout_session(settings: Settings, user_id: str, email: Optional[str]) -> str:
     configure_stripe(settings)
 
     if not settings.stripe_secret_key or not settings.stripe_pro_price_id:
@@ -37,7 +41,7 @@ def create_checkout_session(settings: Settings, user_id: str, email: str | None)
     return session.url
 
 
-def construct_webhook_event(settings: Settings, payload: bytes, signature: str | None):
+def construct_webhook_event(settings: Settings, payload: bytes, signature: Optional[str]):
     configure_stripe(settings)
 
     if not settings.stripe_webhook_secret:

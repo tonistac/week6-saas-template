@@ -1,4 +1,9 @@
-from fastapi import Depends, FastAPI, Header, Request
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.agent.run_agent import run_capstone_agent
@@ -22,6 +27,30 @@ app.add_middleware(
 )
 
 
+def _check_query_limit(
+    supabase, user_id: str, tier: str, settings: Settings, month_start: str
+) -> int:
+    count_resp = (
+        supabase.table("user_queries")
+        .select("id", count="exact")
+        .eq("user_id", user_id)
+        .gte("created_at", month_start)
+        .execute()
+    )
+    query_count = count_resp.count or 0
+    limit = (
+        settings.monthly_pro_query_limit
+        if tier == "pro"
+        else settings.monthly_free_query_limit
+    )
+    if query_count >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Monthly limit of {limit} queries reached. Upgrade to Pro for more.",
+        )
+    return query_count
+
+
 @app.get("/api/health")
 async def health() -> dict:
     return {"ok": True, "service": "week6-saas-template"}
@@ -42,13 +71,31 @@ async def query_agent(
     settings: Settings = Depends(get_settings),
     supabase=Depends(get_supabase_admin),
 ) -> AgentQueryResponse:
+    # Ensure user profile row exists (INSERT ON CONFLICT DO NOTHING)
+    supabase.table("user_profiles").upsert(
+        {"id": user["id"]}, ignore_duplicates=True
+    ).execute()
+
+    # Read tier and enforce monthly limit
+    profile_resp = (
+        supabase.table("user_profiles")
+        .select("subscription_tier")
+        .eq("id", user["id"])
+        .single()
+        .execute()
+    )
+    tier = (profile_resp.data or {}).get("subscription_tier", "free")
+
+    now = datetime.now(timezone.utc)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    _check_query_limit(supabase, user["id"], tier, settings, month_start)
+
     result = await run_capstone_agent(
         prompt=body.prompt,
         user_id=user["id"],
         model=settings.agent_model,
     )
 
-    # Students extend this insert as their agent response shape evolves.
     supabase.table("user_queries").insert(
         {
             "user_id": user["id"],
@@ -82,7 +129,7 @@ async def checkout(
 @app.post("/api/billing/webhook")
 async def stripe_webhook(
     request: Request,
-    stripe_signature: str | None = Header(default=None, alias="stripe-signature"),
+    stripe_signature: Optional[str] = Header(default=None, alias="stripe-signature"),
     settings: Settings = Depends(get_settings),
     supabase=Depends(get_supabase_admin),
 ) -> dict:

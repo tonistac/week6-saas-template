@@ -1,4 +1,6 @@
-from typing import Annotated
+from __future__ import annotations
+
+from typing import Annotated, Optional
 
 from fastapi import Depends, Header, HTTPException, status
 from supabase import Client, create_client
@@ -16,7 +18,7 @@ def get_supabase_admin(settings: Settings = Depends(get_settings)) -> Client:
     return create_client(settings.supabase_url, settings.supabase_service_role_key)
 
 
-def _extract_bearer_token(authorization: str | None) -> str:
+def _extract_bearer_token(authorization: Optional[str]) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -27,7 +29,7 @@ def _extract_bearer_token(authorization: str | None) -> str:
 
 
 async def get_current_user(
-    authorization: Annotated[str | None, Header()] = None,
+    authorization: Annotated[Optional[str], Header()] = None,
     supabase: Client = Depends(get_supabase_admin),
 ) -> dict:
     token = _extract_bearer_token(authorization)
