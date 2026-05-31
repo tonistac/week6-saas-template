@@ -169,12 +169,40 @@ function AuthCallback() {
   );
 }
 
+type QueryRow = { prompt: string; answer: string | null; created_at: string };
+type QueryStats = { count: number; limit: number; queries: QueryRow[] };
+
 function Dashboard() {
   const { session, loading } = useSession();
   const [prompt, setPrompt] = useState("");
   const [response, setResponse] = useState<AgentResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [stats, setStats] = useState<QueryStats>({ count: 0, limit: 10, queries: [] });
+
+  useEffect(() => {
+    if (!session) return;
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setHours(0, 0, 0, 0);
+    Promise.all([
+      supabase
+        .from("user_queries")
+        .select("id", { count: "exact", head: true })
+        .gte("created_at", monthStart.toISOString()),
+      supabase
+        .from("user_queries")
+        .select("prompt, answer, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5),
+    ]).then(([countRes, historyRes]) => {
+      setStats({
+        count: countRes.count ?? 0,
+        limit: 10,
+        queries: historyRes.data ?? [],
+      });
+    });
+  }, [session]);
 
   async function runQuery(event: FormEvent) {
     event.preventDefault();
@@ -184,6 +212,26 @@ function Dashboard() {
     try {
       const result = await apiPost<AgentResponse>("/api/agent/query", { prompt });
       setResponse(result);
+      const monthStart = new Date();
+      monthStart.setDate(1);
+      monthStart.setHours(0, 0, 0, 0);
+      Promise.all([
+        supabase
+          .from("user_queries")
+          .select("id", { count: "exact", head: true })
+          .gte("created_at", monthStart.toISOString()),
+        supabase
+          .from("user_queries")
+          .select("prompt, answer, created_at")
+          .order("created_at", { ascending: false })
+          .limit(5),
+      ]).then(([countRes, historyRes]) => {
+        setStats({
+          count: countRes.count ?? 0,
+          limit: stats.limit,
+          queries: historyRes.data ?? [],
+        });
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Agent query failed.");
     } finally {
@@ -271,17 +319,38 @@ function Dashboard() {
         <aside className="grid content-start gap-4">
           <div className="border border-zinc-300 bg-white p-5">
             <h2 className="font-semibold">Usage</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-600">
-              Free tier starts at 10 agent queries per month. Students wire this
-              to Supabase during the billing exercise.
-            </p>
+            <div className="mt-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-zinc-500">This month</span>
+                <span className="font-semibold">{stats.count} / {stats.limit}</span>
+              </div>
+              <div className="mt-2 h-2 w-full rounded-full bg-zinc-100">
+                <div
+                  className="h-2 rounded-full bg-zinc-950 transition-all"
+                  style={{ width: `${Math.min((stats.count / stats.limit) * 100, 100)}%` }}
+                />
+              </div>
+              {stats.count >= stats.limit && (
+                <p className="mt-2 text-xs text-red-600">Limit reached — upgrade to Pro.</p>
+              )}
+            </div>
           </div>
           <div className="border border-zinc-300 bg-white p-5">
             <h2 className="font-semibold">Recent queries</h2>
-            <p className="mt-2 text-sm leading-6 text-zinc-600">
-              Query history is inserted by the API. Students can replace this
-              placeholder with a real list after Supabase is connected.
-            </p>
+            {stats.queries.length === 0 ? (
+              <p className="mt-2 text-sm text-zinc-400">No queries yet.</p>
+            ) : (
+              <ul className="mt-3 grid gap-3">
+                {stats.queries.map((q) => (
+                  <li key={q.created_at} className="border-b border-zinc-100 pb-3 last:border-0 last:pb-0">
+                    <p className="text-sm font-medium text-zinc-800 line-clamp-2">{q.prompt}</p>
+                    {q.answer && (
+                      <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{q.answer}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </aside>
       </section>
