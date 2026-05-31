@@ -51,6 +51,8 @@ def _embed_query(text: str) -> list[float]:
 
 def execute_pinecone_search(query: str, top_k: int = 5) -> str:
     try:
+        if not query or not query.strip():
+            return "ERROR: Query cannot be empty."
         vector = _embed_query(query)
         results = _pinecone_index().query(
             namespace="__default__",
@@ -74,5 +76,8 @@ def execute_pinecone_search(query: str, top_k: int = 5) -> str:
 
 def execute_tool(name: str, tool_input: dict[str, Any]) -> str:
     if name == "pinecone_search":
-        return execute_pinecone_search(**tool_input)
+        return execute_pinecone_search(
+            query=tool_input["query"],
+            top_k=tool_input.get("top_k", 5),
+        )
     return f"ERROR: Unknown tool '{name}'"
