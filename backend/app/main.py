@@ -20,7 +20,7 @@ app = FastAPI(title="Week 6 SaaS Template API")
 settings = get_settings()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.app_url, "http://localhost:5173"],
+    allow_origins=[settings.app_url, "http://localhost:5000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
