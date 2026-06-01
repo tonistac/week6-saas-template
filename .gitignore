@@ -10,3 +10,4 @@ node_modules/
 dist/
 .vercel/
 cost.log
+.DS_Store
